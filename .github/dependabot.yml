@@ -8,6 +8,10 @@ updates:
       time: "10:00"
       timezone: America/Halifax
     open-pull-requests-limit: 5
+    groups:
+      winrt:
+        patterns:
+          - 'winrt-*'
     labels:
       - dependencies
       - python
