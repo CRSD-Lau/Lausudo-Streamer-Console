@@ -36,6 +36,15 @@ class PlainTextTests(unittest.TestCase):
         self.assertEqual(result, "x" * 11 + "…")
 
 
+    def test_malformed_html_fails_closed_without_exposing_hidden_content(self) -> None:
+        value = "safe <![bogus]> <script>not displayable</script>"
+        self.assertEqual(html_to_plain_text(value), "")
+
+    def test_raw_markup_work_is_bounded_before_parsing(self) -> None:
+        value = "<" * 100_000
+        self.assertEqual(html_to_plain_text(value), "")
+
+
 class MessageNormalizerTests(unittest.TestCase):
     def setUp(self) -> None:
         self.received_at = datetime(2026, 8, 14, 21, 5, 6, 123000, timezone.utc)

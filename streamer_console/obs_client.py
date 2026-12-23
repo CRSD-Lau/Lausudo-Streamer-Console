@@ -100,6 +100,12 @@ def read_obs_connection_settings(
 
 
 def calculate_obs_auth(password: str, salt: str, challenge: str) -> str:
+    """Produce the OBS WebSocket v5 wire authentication string.
+
+    The server protocol requires exactly two SHA-256 operations here. This is
+    an ephemeral challenge response, not a password-storage hash; replacing
+    it with a password KDF would break OBS authentication.
+    """
     secret = base64.b64encode(
         hashlib.sha256((password + salt).encode("utf-8")).digest()
     ).decode("ascii")

@@ -20,6 +20,7 @@ except ImportError:  # pragma: no cover - useful for direct-file diagnostics
 
 _WHITESPACE = re.compile(r"[ \t\f\v]+")
 _EXCESS_NEWLINES = re.compile(r"\n{3,}")
+_MAX_RAW_HTML_CHARS = 65_536
 _NON_CHAT_MARKER_KEYS = (
     "event",
     "eventType",
@@ -119,15 +120,18 @@ def html_to_plain_text(value: Any, *, max_length: int = 4_000) -> str:
         return ""
     if not isinstance(value, str):
         value = str(value)
+    # Bound work before the parser; display truncation alone is too late.
+    if len(value) > _MAX_RAW_HTML_CHARS:
+        return ""
     parser = _PlainTextHTMLParser()
     try:
         parser.feed(value)
         parser.close()
         text = "".join(parser.parts)
     except Exception:
-        # Malformed markup should not take down ingestion.  This conservative
-        # fallback removes tags without interpreting URLs or attributes.
-        text = re.sub(r"<[^>]*>", "", value)
+        # Fail closed instead of rescanning malformed markup with a fallback
+        # regex, which could both do quadratic work and expose hidden content.
+        return ""
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     text = "\n".join(_WHITESPACE.sub(" ", part).strip() for part in text.split("\n"))
     text = _EXCESS_NEWLINES.sub("\n\n", text).strip()
