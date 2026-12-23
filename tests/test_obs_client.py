@@ -11,6 +11,7 @@ from streamer_console.config import LoggingSettings, ObsSettings
 from streamer_console.logging_setup import configure_logging
 from streamer_console.obs_client import (
     ObsConnectionSettings,
+    ObsError,
     ObsRequestError,
     ObsWebSocketSession,
     calculate_obs_auth,
@@ -124,6 +125,43 @@ class FakeSocket:
 
 
 class ObsProtocolTests(unittest.IsolatedAsyncioTestCase):
+    async def test_obs_accepts_loopback_variants(self) -> None:
+        for host, expected_uri in (
+            ("localhost", "ws://127.0.0.1:4455"),
+            ("127.0.0.1", "ws://127.0.0.1:4455"),
+            ("::1", "ws://[::1]:4455"),
+            ("[::1]", "ws://[::1]:4455"),
+        ):
+            with self.subTest(host=host):
+                socket = FakeSocket()
+                uris: list[str] = []
+
+                async def connect_factory(uri: str, **kwargs: object) -> FakeSocket:
+                    uris.append(uri)
+                    return socket
+
+                session = ObsWebSocketSession(
+                    ObsConnectionSettings(host=host, password="password"),
+                    connect_factory=connect_factory,
+                )
+                await session.connect()
+                await session.close()
+                self.assertEqual(uris, [expected_uri])
+
+    async def test_rejects_non_loopback_before_any_socket_connection(self) -> None:
+        async def connect_factory(*args: object, **kwargs: object) -> FakeSocket:
+            self.fail("a remote OBS connection must not start")
+            return FakeSocket()
+
+        for host in ("obs.example.invalid", "192.0.2.1", "0.0.0.0", "2001:db8::1"):
+            with self.subTest(host=host):
+                session = ObsWebSocketSession(
+                    ObsConnectionSettings(host=host, password="password"),
+                    connect_factory=connect_factory,
+                )
+                with self.assertRaisesRegex(ObsError, "must be loopback"):
+                    await session.connect()
+
     async def test_authenticates_and_sends_protocol_v5_request(self) -> None:
         socket = FakeSocket()
 

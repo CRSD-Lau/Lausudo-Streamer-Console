@@ -60,7 +60,7 @@ Meaningful named alerts are retained independently of optional chat filters.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `enabled` | `true` | Enables read-only monitoring. |
-| `host` | `127.0.0.1` | OBS WebSocket host. |
+| `host` | `127.0.0.1` | Local OBS WebSocket. IPv4/IPv6 loopback or localhost only; remote hosts are rejected. |
 | `port` | `0` | `0` reads OBS's configured port; otherwise overrides it. |
 | `poll_interval_seconds` | `1.5` | Status refresh interval. |
 | `mic_input` | `Mic/Aux` | OBS microphone input name used for privacy evidence. |

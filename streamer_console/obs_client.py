@@ -6,6 +6,7 @@ import asyncio
 import base64
 from dataclasses import asdict, dataclass, field
 import hashlib
+import ipaddress
 import json
 import logging
 import os
@@ -114,6 +115,24 @@ def calculate_obs_auth(password: str, salt: str, challenge: str) -> str:
     ).decode("ascii")
 
 
+def _loopback_websocket_uri(host: str, port: int) -> str:
+    """Keep the unencrypted OBS challenge-response on the local machine."""
+    host = host.strip()
+    if host.casefold() == "localhost":
+        # Use a literal loopback address rather than resolving a hostname.
+        host = "127.0.0.1"
+    elif host.startswith("[") and host.endswith("]"):
+        host = host[1:-1]
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        raise ObsError("OBS WebSocket host must be loopback") from None
+    if not address.is_loopback:
+        raise ObsError("OBS WebSocket host must be loopback")
+    literal = f"[{address}]" if address.version == 6 else str(address)
+    return f"ws://{literal}:{port}"
+
+
 class _WebSocketLike(Protocol):
     async def recv(self) -> str | bytes: ...
     async def send(self, message: str) -> None: ...
@@ -138,7 +157,7 @@ class ObsWebSocketSession:
     async def connect(self) -> None:
         if not self.connection.enabled:
             raise ObsError("OBS WebSocket server is disabled")
-        uri = f"ws://{self.connection.host}:{self.connection.port}"
+        uri = _loopback_websocket_uri(self.connection.host, self.connection.port)
         socket = await self._connect_factory(
             uri, open_timeout=5, close_timeout=2, max_size=2 * 1024 * 1024
         )
