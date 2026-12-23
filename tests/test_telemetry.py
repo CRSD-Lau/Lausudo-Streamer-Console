@@ -66,6 +66,10 @@ class TikTokTelemetryTests(unittest.TestCase):
             float("inf"),
             float("-inf"),
             float("nan"),
+            10 ** 500,
+            1e308,
+            "9" * 64,
+            {"unexpected": 10},
             "9" * 50_000,
             "," + " " * 50_000,
         ):
@@ -100,6 +104,7 @@ class TikTokTelemetryTests(unittest.TestCase):
             "x" + "9" * 50_000,
             "1" + " " * 50_000 + "likes",
             "x" + "9" * 3_000,
+            "x" + "9" * 64,
         ):
             with self.subTest(length=len(text)):
                 update = extract_tiktok_telemetry(

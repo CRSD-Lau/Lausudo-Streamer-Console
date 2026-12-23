@@ -21,6 +21,9 @@ class TelemetryUpdate:
 _FALSE_LIKE = {"", "0", "false", "none", "null", "off", "no"}
 # Counts and collector notices are small fields, not arbitrary-length integers.
 _MAX_COUNT_CHARS = 64
+# This is far beyond any platform audience metric, and keeps numeric payloads
+# safe for UI formatting and downstream arithmetic.
+_MAX_COUNT_VALUE = 1_000_000_000_000_000
 _MAX_LIKE_TEXT_CHARS = 4_096
 _MULTIPLIERS = {"k": 1_000, "m": 1_000_000, "b": 1_000_000_000}
 
@@ -80,12 +83,15 @@ def _parse_count(value: Any) -> int | None:
         return None
     if isinstance(value, (int, float)):
         try:
-            return max(0, int(value))
+            count = max(0, int(value))
+            return count if count <= _MAX_COUNT_VALUE else None
         except (OverflowError, ValueError):
             return None
+    if not isinstance(value, str):
+        return None
     # Accept the same decimal/comma text and K/M/B suffixes without
     # backtracking over overlapping whitespace repetitions.
-    text = str(value)
+    text = value
     if len(text) > _MAX_COUNT_CHARS:
         return None
     text = text.replace(" ", "").strip()
@@ -96,7 +102,8 @@ def _parse_count(value: Any) -> int | None:
     if not digits or any(not ch.isdecimal() and ch != "." for ch in digits):
         return None
     try:
-        return max(0, int(float(digits) * multiplier))
+        count = max(0, int(float(digits) * multiplier))
+        return count if count <= _MAX_COUNT_VALUE else None
     except (OverflowError, ValueError):
         return None
 
@@ -143,7 +150,9 @@ def _like_text_count(text: str) -> int | None:
         if end - start > _MAX_COUNT_CHARS:
             # Reject the whole token rather than inventing a truncated count.
             continue
-        return max(1, int(text[start:end].replace(",", "")))
+        count = max(1, int(text[start:end].replace(",", "")))
+        if count <= _MAX_COUNT_VALUE:
+            return count
     return None
 
 
