@@ -42,6 +42,17 @@ keys, passwords, or viewer data in an issue.
   never enter logs, session summaries, screenshots, fixtures, or commits.
 - External URLs must use HTTPS; local integrations must bind to loopback.
 
+## OBS authentication interoperation
+
+The [OBS WebSocket v5 protocol](https://github.com/obsproject/obs-websocket/blob/master/docs/generated/protocol.md#creating-an-authentication-string)
+defines an ephemeral challenge response using two SHA-256 operations. The
+console follows that exact exchange in `calculate_obs_auth` and sends only
+the result in the Identify message. It is not a password-verifier database
+or password-storage hash. Replacing it with PBKDF2, bcrypt, Argon2 or another
+password KDF would produce an incompatible response. The console does not
+persist the response, intermediate hash, or OBS password. Keep OBS on a trusted local connection with a strong generated password.
+Do not expose an unencrypted `ws://` connection on an untrusted network.
+
 ## Publishing checklist
 
 Before every public release:

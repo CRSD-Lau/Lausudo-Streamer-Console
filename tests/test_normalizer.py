@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import unittest
+from unittest.mock import patch
 
 from streamer_console.config import FilterSettings
 from streamer_console.normalizer import (
@@ -34,6 +35,26 @@ class PlainTextTests(unittest.TestCase):
         result = html_to_plain_text("x" * 50, max_length=12)
 
         self.assertEqual(result, "x" * 11 + "…")
+
+
+    def test_malformed_html_does_not_expose_hidden_content(self) -> None:
+        value = "safe <![bogus]> <script>not displayable</script>"
+        # HTMLParser's tolerance of malformed declarations differs by Python
+        # release, but either safely parsed visible text or rejection is fine.
+        self.assertIn(html_to_plain_text(value), ("", "safe"))
+
+    def test_html_parser_exception_fails_closed_without_fallback(self) -> None:
+        with patch(
+            "streamer_console.normalizer._PlainTextHTMLParser.feed",
+            side_effect=ValueError("malformed declaration"),
+        ):
+            self.assertEqual(
+                html_to_plain_text("safe <script>not displayable</script>"), ""
+            )
+
+    def test_raw_markup_work_is_bounded_before_parsing(self) -> None:
+        value = "<" * 100_000
+        self.assertEqual(html_to_plain_text(value), "")
 
 
 class MessageNormalizerTests(unittest.TestCase):

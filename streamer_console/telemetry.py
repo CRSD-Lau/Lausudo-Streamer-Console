@@ -8,7 +8,6 @@ noisy platform notices into the conversation feed.
 from __future__ import annotations
 
 from dataclasses import dataclass
-import re
 from typing import Any, Mapping
 
 
@@ -20,10 +19,13 @@ class TelemetryUpdate:
 
 
 _FALSE_LIKE = {"", "0", "false", "none", "null", "off", "no"}
-_COMPACT_NUMBER = re.compile(r"^\s*([\d,.]+)\s*([kmb])?\s*$", re.IGNORECASE)
-_LIKE_COUNT = re.compile(
-    r"(?:[x×]\s*(\d[\d,]*)|(\d[\d,]*)\s+likes?\b)", re.IGNORECASE
-)
+# Counts and collector notices are small fields, not arbitrary-length integers.
+_MAX_COUNT_CHARS = 64
+# This is far beyond any platform audience metric, and keeps numeric payloads
+# safe for UI formatting and downstream arithmetic.
+_MAX_COUNT_VALUE = 1_000_000_000_000_000
+_MAX_LIKE_TEXT_CHARS = 4_096
+_MULTIPLIERS = {"k": 1_000, "m": 1_000_000, "b": 1_000_000_000}
 
 
 def extract_tiktok_telemetry(payload: Mapping[str, Any]) -> TelemetryUpdate | None:
@@ -80,15 +82,78 @@ def _parse_count(value: Any) -> int | None:
     if isinstance(value, bool) or value is None:
         return None
     if isinstance(value, (int, float)):
-        return max(0, int(value))
-    match = _COMPACT_NUMBER.match(str(value).replace(" ", ""))
-    if not match:
+        try:
+            count = max(0, int(value))
+            return count if count <= _MAX_COUNT_VALUE else None
+        except (OverflowError, ValueError):
+            return None
+    if not isinstance(value, str):
         return None
-    number = float(match.group(1).replace(",", ""))
-    multiplier = {"k": 1_000, "m": 1_000_000, "b": 1_000_000_000}.get(
-        (match.group(2) or "").casefold(), 1
-    )
-    return max(0, int(number * multiplier))
+    # Accept the same decimal/comma text and K/M/B suffixes without
+    # backtracking over overlapping whitespace repetitions.
+    text = value
+    if len(text) > _MAX_COUNT_CHARS:
+        return None
+    text = text.replace(" ", "").strip()
+    multiplier = _MULTIPLIERS.get(text[-1:].casefold(), 1)
+    if multiplier != 1:
+        text = text[:-1].rstrip()
+    digits = text.replace(",", "")
+    if not digits or any(not ch.isdecimal() and ch != "." for ch in digits):
+        return None
+    try:
+        count = max(0, int(float(digits) * multiplier))
+        return count if count <= _MAX_COUNT_VALUE else None
+    except (OverflowError, ValueError):
+        return None
+
+
+def _like_text_count(text: str) -> int | None:
+    """Read the first supported count from a short collector notice in one pass."""
+    if len(text) > _MAX_LIKE_TEXT_CHARS:
+        return None
+
+    size = len(text)
+    pos = 0
+    while pos < size:
+        prefixed = text[pos] in "xX\u00d7"
+        if prefixed:
+            pos += 1
+            while pos < size and text[pos].isspace():
+                pos += 1
+        if pos >= size:
+            break
+        if not text[pos].isdecimal():
+            # Revisit a non-digit after an x marker: it could itself be an x.
+            if not prefixed:
+                pos += 1
+            continue
+        start = pos
+        while pos < size and (text[pos].isdecimal() or text[pos] == ","):
+            pos += 1
+        end = pos
+        if not prefixed:
+            # The unprefixed grammar requires whitespace followed by "like(s)"
+            # and a word boundary. Skip each digit run and whitespace run once.
+            while pos < size and text[pos].isspace():
+                pos += 1
+            if pos == end or text[pos : pos + 4].casefold() != "like":
+                continue
+            after_word = pos + 4
+            if text[after_word : after_word + 1].casefold() == "s":
+                after_word += 1
+            if after_word < size and (
+                text[after_word].isalnum() or text[after_word] == "_"
+            ):
+                continue
+
+        if end - start > _MAX_COUNT_CHARS:
+            # Reject the whole token rather than inventing a truncated count.
+            continue
+        count = max(1, int(text[start:end].replace(",", "")))
+        if count <= _MAX_COUNT_VALUE:
+            return count
+    return None
 
 
 def _like_increment(payload: Mapping[str, Any]) -> int:
@@ -103,7 +168,4 @@ def _like_increment(payload: Mapping[str, Any]) -> int:
             if parsed is not None and parsed > 0:
                 return parsed
     text = str(payload.get("chatmessage", payload.get("message", "")) or "")
-    match = _LIKE_COUNT.search(text)
-    if match:
-        return max(1, int((match.group(1) or match.group(2)).replace(",", "")))
-    return 1
+    return _like_text_count(text) or 1
